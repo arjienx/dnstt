@@ -14,6 +14,7 @@
 
 .Nm
 .Op Fl doh Ar URL | Fl dot Ar HOST : Ns Ar PORT | Fl udp Ar HOST : Ns Ar PORT
+.Op Fl type Ar TYPE
 .Op Fl pubkey Ar HEX | Fl pubkey-file Ar FILENAME
 .Ar DOMAIN
 .Ar LOCALADDR : Ns Ar LOCALPORT
@@ -130,6 +131,15 @@ optional training newline character.
 
 
 .Bl -tag
+
+.It Fl type Ar TYPE
+Use the DNS resource record type
+.Cm TXT
+or
+.Cm NULL
+for queries and responses.
+The default is
+.Cm NULL .
 
 .It Fl utls Oo
 .Op Ar weight Ns Sy * Ns
