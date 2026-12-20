@@ -36,6 +36,9 @@
 //	-utls '3*Firefox,2*Chrome,1*iOS'
 //	-utls Firefox
 //	-utls none
+//
+// The -type option selects the DNS resource record type, either NULL (the
+// default) or TXT.
 package main
 
 import (
@@ -117,6 +120,17 @@ func sampleUTLSDistribution(spec string) (*utls.ClientHelloID, error) {
 		ids = append(ids, id)
 	}
 	return ids[sampleWeighted(weights)], nil
+}
+
+func parseRecordType(s string) (uint16, error) {
+	switch strings.ToLower(s) {
+	case "txt":
+		return dns.RRTypeTXT, nil
+	case "null":
+		return dns.RRTypeNULL, nil
+	default:
+		return 0, fmt.Errorf("unknown DNS record type %q (must be TXT or NULL)", s)
+	}
 }
 
 func handle(local *net.TCPConn, sess *smux.Session, conv uint32) error {
@@ -244,10 +258,11 @@ func main() {
 	var pubkeyString string
 	var udpAddr string
 	var utlsDistribution string
+	var recordType string
 
 	flag.Usage = func() {
 		fmt.Fprintf(flag.CommandLine.Output(), `Usage:
-  %[1]s [-doh URL|-dot ADDR|-udp ADDR] -pubkey-file PUBKEYFILE DOMAIN LOCALADDR
+  %[1]s [-doh URL|-dot ADDR|-udp ADDR] [-type TXT|NULL] -pubkey-file PUBKEYFILE DOMAIN LOCALADDR
 
 Examples:
   %[1]s -doh https://resolver.example/dns-query -pubkey-file server.pub t.example.com 127.0.0.1:7000
@@ -282,6 +297,7 @@ Known TLS fingerprints for -utls are:
 	flag.StringVar(&pubkeyString, "pubkey", "", fmt.Sprintf("server public key (%d hex digits)", noise.KeyLen*2))
 	flag.StringVar(&pubkeyFilename, "pubkey-file", "", "read server public key from file")
 	flag.StringVar(&udpAddr, "udp", "", "address of UDP DNS resolver")
+	flag.StringVar(&recordType, "type", "NULL", "DNS record type (NULL or TXT)")
 	flag.StringVar(&utlsDistribution, "utls",
 		"4*random,3*Firefox_120,1*Firefox_105,3*Chrome_120,1*Chrome_102,1*iOS_14,1*iOS_13",
 		"choose TLS fingerprint from weighted distribution")
@@ -291,6 +307,11 @@ Known TLS fingerprints for -utls are:
 
 	if flag.NArg() != 2 {
 		flag.Usage()
+		os.Exit(1)
+	}
+	rrType, err := parseRecordType(recordType)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "invalid -type: %v\n", err)
 		os.Exit(1)
 	}
 	domain, err := dns.ParseName(flag.Arg(0))
@@ -407,7 +428,7 @@ Known TLS fingerprints for -utls are:
 		os.Exit(1)
 	}
 
-	pconn = NewDNSPacketConn(pconn, remoteAddr, domain)
+	pconn = NewDNSPacketConn(pconn, remoteAddr, domain, rrType)
 	err = run(pubkey, domain, localAddr, remoteAddr, pconn)
 	if err != nil {
 		log.Fatal(err)

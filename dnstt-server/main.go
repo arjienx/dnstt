@@ -357,7 +357,7 @@ func nextPacket(r *bytes.Reader) ([]byte, error) {
 // Along with the dns.Message, it returns the query's decoded data payload. If
 // the returned dns.Message is nil, it means that there should be no response to
 // this query. If the returned dns.Message has an Rcode() of dns.RcodeNoError,
-// the message is a candidate for for carrying downstream data in a TXT record.
+// the message is a candidate for carrying downstream data in a TXT or NULL RR.
 func responseFor(query *dns.Message, domain dns.Name) (*dns.Message, []byte) {
 	resp := &dns.Message{
 		ID:       query.ID,
@@ -448,8 +448,8 @@ func responseFor(query *dns.Message, domain dns.Name) (*dns.Message, []byte) {
 		return resp, nil
 	}
 
-	if question.Type != dns.RRTypeTXT {
-		// We only support QTYPE == TXT.
+	if question.Type != dns.RRTypeTXT && question.Type != dns.RRTypeNULL {
+		// We only support QTYPE == TXT or NULL.
 		resp.Flags |= dns.RcodeNameError
 		// No log message here; it's common for recursive resolvers to
 		// send NS or A queries when the client only asked for a TXT. I
@@ -654,7 +654,11 @@ func sendLoop(dnsConn net.PacketConn, ttConn *turbotunnel.QueuePacketConn, ch <-
 				<-timer.C
 			}
 
-			rec.Resp.Answer[0].Data = dns.EncodeRDataTXT(payload.Bytes())
+			if rec.Resp.Answer[0].Type == dns.RRTypeTXT {
+				rec.Resp.Answer[0].Data = dns.EncodeRDataTXT(payload.Bytes())
+			} else {
+				rec.Resp.Answer[0].Data = payload.Bytes()
+			}
 		}
 
 		buf, err := rec.Resp.WireFormat()
@@ -686,11 +690,10 @@ func sendLoop(dnsConn net.PacketConn, ttConn *turbotunnel.QueuePacketConn, ch <-
 	return nil
 }
 
-// computeMaxEncodedPayload computes the maximum amount of downstream TXT RR
-// data that keep the overall response size less than maxUDPPayload, in the
-// worst case when the response answers a query that has a maximum-length name
-// in its Question section. Returns 0 in the case that no amount of data makes
-// the overall response size small enough.
+// computeMaxEncodedPayload computes the maximum amount of downstream data that
+// keeps a TXT response under maxUDPPayload in the worst case when the response
+// answers a query with a maximum-length name. NULL responses use this same
+// ceiling. Returns 0 if no amount of data fits.
 //
 // This function needs to be kept in sync with sendLoop with regard to how it
 // builds candidate responses.
